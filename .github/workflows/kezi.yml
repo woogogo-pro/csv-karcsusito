@@ -1,0 +1,45 @@
+name: CSV Karcsusito KEZI (feltoltott fajlbol)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: csv-karcsusito
+  cancel-in-progress: false
+
+env:
+  TZ: 'Europe/Budapest'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Repó kiírása
+        uses: actions/checkout@v4
+
+      - name: Python környezet beállítása
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Függőségek telepítése
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas requests
+
+      - name: Kézi script futtatása
+        run: python kezi_script.py
+
+      - name: Eredmény mentése a GitHubra
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add surgos_frissites_valtoztak-MANUALIS.csv karcsusitott_feed.csv hianyoznak.csv state.json
+          if ! git diff --staged --quiet; then
+            git commit -m "KEZI CSV frissites - $(date +'%Y-%m-%d %H:%M')"
+            git push
+            echo "Mentve. Varj par percet, utana inditsd el a WordPressben a KEZI importot."
+          else
+            echo "Nincs valtozas a fajlokban."
+          fi
