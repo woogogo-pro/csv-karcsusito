@@ -39,7 +39,9 @@ jobs:
             git commit -m "Automatikus CSV frissites - $(date +'%Y-%m-%d %H:%M')"
             git push
             sleep 60
-            curl -s "https://sexstore.ie/wp-load.php?import_key=3SzT.RJZ&import_id=100&action=trigger"
+            HTTP_KOD=$(curl -s -o trigger_valasz.txt -w "%{http_code}" -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" "https://sexstore.ie/wp-load.php?import_key=3SzT.RJZ&import_id=100&action=trigger")
+            echo "WP All Import trigger valasz: HTTP $HTTP_KOD"
+            echo "Valasz eleje: $(head -c 300 trigger_valasz.txt)"
           else
             echo "Nincs változás a CSV fájlokban, a commit és a trigger kihagyva."
           fi
