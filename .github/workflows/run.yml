@@ -5,6 +5,10 @@ on:
     - cron: '0 3 * * *'
   workflow_dispatch:
 
+concurrency:
+  group: csv-karcsusito
+  cancel-in-progress: false
+
 env:
   TZ: 'Europe/Budapest'
   SYNC_KEY: ${{ secrets.SYNC_KEY }}
