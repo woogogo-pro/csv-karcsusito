@@ -17,6 +17,9 @@ MISSING_FILE = "hianyoznak.csv"
 
 MAX_DROP_PCT = 35.0  # ha ennél többet esik a sorszám -> leállás
 
+LETOLTES_PROBALKOZASOK = 3    # ennyiszer próbálja a saját exportot
+LETOLTES_VARAKOZAS_MP = 30    # ennyi másodpercet vár két próbálkozás között
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
@@ -57,13 +60,51 @@ def check_drop(label, previous, current, max_drop_pct):
     return True, f"{label}: OK ({previous} -> {current} sor, {drop_pct}% valtozas)"
 
 
+def diagnosztika(resp):
+    # Kiírja, mi jött vissza hiba esetén, hogy lássuk: .htaccess vagy Cloudflare tilt
+    print("  --- DIAGNOSZTIKA ---")
+    print(f"  HTTP status: {resp.status_code}")
+    for fejlec in ["server", "cf-ray", "cf-mitigated", "content-type"]:
+        print(f"  {fejlec}: {resp.headers.get(fejlec, '-')}")
+
+    torzs = resp.text[:300].replace("\n", " ").replace("\r", " ")
+    print(f"  Valasz eleje: {torzs}")
+
+    if resp.headers.get("cf-mitigated") or "Just a moment" in resp.text:
+        print("  >>> TIPP: Cloudflare / Rocket.net challenge tiltja a kerest.")
+    elif "Forbidden" in resp.text and len(resp.text) < 1000:
+        print("  >>> TIPP: valoszinuleg a sajat .htaccess tiltas (rovid Forbidden oldal).")
+    else:
+        print("  >>> TIPP: ismeretlen tiltas, a fenti adatok alapjan kell megnezni.")
+    print("  --------------------")
+
+
+def letolt_sajat_export():
+    resp = None
+    for probalkozas in range(1, LETOLTES_PROBALKOZASOK + 1):
+        resp = requests.get(OWN_PRODUCTS_FILE_URL, headers=HEADERS, timeout=60)
+        if resp.status_code == 200:
+            if probalkozas > 1:
+                print(f"Sikerult a(z) {probalkozas}. probalkozasra.")
+            return resp
+
+        print(f"Probalkozas {probalkozas}/{LETOLTES_PROBALKOZASOK} sikertelen.")
+        diagnosztika(resp)
+
+        if probalkozas < LETOLTES_PROBALKOZASOK:
+            print(f"Varakozas {LETOLTES_VARAKOZAS_MP} mp, utana ujra probalom...")
+            time.sleep(LETOLTES_VARAKOZAS_MP)
+
+    resp.raise_for_status()
+    return resp
+
+
 def main():
     state = load_state()
 
     # === 1. SAJÁT EXPORT LETÖLTÉSE ===
     print("=== 1. SAJAT EXPORT LETOLTESE ===")
-    resp = requests.get(OWN_PRODUCTS_FILE_URL, headers=HEADERS, timeout=60)
-    resp.raise_for_status()
+    resp = letolt_sajat_export()
     df_own = pd.read_csv(BytesIO(resp.content), encoding="utf-8-sig", dtype=str)
     df_own.columns = [c.strip().lower() for c in df_own.columns]
 
