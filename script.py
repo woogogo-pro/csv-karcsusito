@@ -20,12 +20,17 @@ MAX_DROP_PCT = 35.0  # ha ennél többet esik a sorszám -> leállás
 LETOLTES_PROBALKOZASOK = 3    # ennyiszer próbálja a saját exportot
 LETOLTES_VARAKOZAS_MP = 30    # ennyi másodpercet vár két próbálkozás között
 
+# Általános fejléc (a nagykerhez is ez megy, titkos kulcs NÉLKÜL)
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    # Titkos kulcs a Cloudflare átengedéshez (GitHub Secretből jön: SYNC_KEY)
-    "X-Sync-Key": os.environ.get("SYNC_KEY", "")
+                  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 }
+
+# Csak a sexstore.ie-hez: az általános fejléc + titkos kulcs a Cloudflare átengedéshez
+# (GitHub Secretből jön: SYNC_KEY)
+SYNC_KEY = os.environ.get("SYNC_KEY", "")
+SAJAT_HEADERS = dict(HEADERS)
+SAJAT_HEADERS["X-Sync-Key"] = SYNC_KEY
 
 
 def load_state():
@@ -82,12 +87,12 @@ def diagnosztika(resp):
 
 
 def letolt_sajat_export():
-    if not HEADERS["X-Sync-Key"]:
+    if not SYNC_KEY:
         print("FIGYELEM: a SYNC_KEY titkos kulcs nincs beallitva a GitHub Secrets-ben!")
 
     resp = None
     for probalkozas in range(1, LETOLTES_PROBALKOZASOK + 1):
-        resp = requests.get(OWN_PRODUCTS_FILE_URL, headers=HEADERS, timeout=60)
+        resp = requests.get(OWN_PRODUCTS_FILE_URL, headers=SAJAT_HEADERS, timeout=60)
         if resp.status_code == 200:
             if probalkozas > 1:
                 print(f"Sikerult a(z) {probalkozas}. probalkozasra.")
@@ -132,7 +137,7 @@ def main():
     sep_char = "&" if "?" in NAGYKER_URL else "?"
     fresh_nagyker_url = f"{NAGYKER_URL}{sep_char}v={int(time.time())}"
     
-    # A saját User-Agent elküldésével töltjük le, megelőzve a blokkolást és gyorsítótárazást
+    # A saját User-Agent elküldésével töltjük le (titkos kulcs nélkül), megelőzve a blokkolást és gyorsítótárazást
     resp_nagyker = requests.get(fresh_nagyker_url, headers=HEADERS, timeout=120)
     resp_nagyker.raise_for_status()
 
