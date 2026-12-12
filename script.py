@@ -22,7 +22,9 @@ LETOLTES_VARAKOZAS_MP = 30    # ennyi másodpercet vár két próbálkozás köz
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    # Titkos kulcs a Cloudflare átengedéshez (GitHub Secretből jön: SYNC_KEY)
+    "X-Sync-Key": os.environ.get("SYNC_KEY", "")
 }
 
 
@@ -80,6 +82,9 @@ def diagnosztika(resp):
 
 
 def letolt_sajat_export():
+    if not HEADERS["X-Sync-Key"]:
+        print("FIGYELEM: a SYNC_KEY titkos kulcs nincs beallitva a GitHub Secrets-ben!")
+
     resp = None
     for probalkozas in range(1, LETOLTES_PROBALKOZASOK + 1):
         resp = requests.get(OWN_PRODUCTS_FILE_URL, headers=HEADERS, timeout=60)
