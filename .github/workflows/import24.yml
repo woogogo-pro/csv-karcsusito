@@ -1,4 +1,4 @@
-name: 24-es ejszakai keszlet egyeztetes
+name: 24-es ID importhoz tartozo indito cron
 
 on:
   schedule:
