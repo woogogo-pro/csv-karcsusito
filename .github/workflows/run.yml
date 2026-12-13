@@ -44,9 +44,39 @@ jobs:
             git commit -m "Automatikus CSV frissites - $(date +'%Y-%m-%d %H:%M')"
             git push
             sleep 60
-            HTTP_KOD=$(curl -s -o trigger_valasz.txt -w "%{http_code}" -A "SexstoreSync-${SYNC_KEY}" "https://sexstore.ie/wp-load.php?import_key=3SzT.RJZ&import_id=100&action=trigger")
+
+            HTTP_KOD=$(curl -s -o trigger_valasz.txt -w "%{http_code}" -A "SexstoreSync-${SYNC_KEY}" "https://sexstore.ie/wp-load.php?import_key=3SzT.RJZ&import_id=100&action=trigger&rand=${RANDOM}")
             echo "WP All Import trigger valasz: HTTP $HTTP_KOD"
             echo "Valasz eleje: $(head -c 300 trigger_valasz.txt)"
+
+            if [ "$HTTP_KOD" = "200" ]; then
+              echo ""
+              echo "=== 100-as PROCESSING (percenkent, amig kesz nem lesz) ==="
+              KESZ=0
+              for i in $(seq 1 60); do
+                sleep 60
+                P_KOD=$(curl -s -o processing_valasz.txt -w "%{http_code}" -A "SexstoreSync-${SYNC_KEY}" "https://sexstore.ie/wp-load.php?import_key=3SzT.RJZ&import_id=100&action=processing&rand=${RANDOM}")
+                P_VALASZ=$(head -c 300 processing_valasz.txt)
+                echo "[$(date +'%H:%M:%S')] #$i HTTP $P_KOD: $P_VALASZ"
+
+                if echo "$P_VALASZ" | grep -qiE "complete|not triggered"; then
+                  KESZ=1
+                  break
+                fi
+              done
+
+              if [ "$KESZ" = "1" ]; then
+                echo ""
+                echo "=== KESZ: a 100-as import vegigfutott ==="
+              else
+                echo ""
+                echo "FIGYELEM: 60 perc utan sem jelezte, hogy kesz. Nezd meg a 100-as History Logs-at."
+                exit 1
+              fi
+            else
+              echo "FIGYELEM: a trigger nem 200-at adott, a processinget kihagyom."
+              exit 1
+            fi
           else
             echo "Nincs változás a CSV fájlokban, a commit és a trigger kihagyva."
           fi
