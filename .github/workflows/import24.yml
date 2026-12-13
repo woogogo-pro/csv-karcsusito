@@ -1,0 +1,70 @@
+name: 24-es ejszakai keszlet egyeztetes
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: import-24
+  cancel-in-progress: false
+
+env:
+  TZ: 'Europe/Dublin'
+  SYNC_KEY: ${{ secrets.SYNC_KEY }}
+
+jobs:
+  import24:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+
+    steps:
+      - name: 24-es import inditasa es vegigvitele
+        run: |
+          UA="SexstoreSync-${SYNC_KEY}"
+          BASE="https://sexstore.ie/wp-load.php?import_key=3SzT.RJZ&import_id=24"
+
+          echo "=== 24-es TRIGGER ($(date +'%Y-%m-%d %H:%M:%S')) ==="
+          KOD=$(curl -s -o valasz.txt -w "%{http_code}" -A "$UA" "${BASE}&action=trigger&rand=${RANDOM}")
+          echo "HTTP: $KOD"
+          echo "Valasz: $(head -c 300 valasz.txt)"
+
+          if [ "$KOD" != "200" ]; then
+            echo "HIBA: a trigger nem sikerult (HTTP $KOD). Leallok."
+            exit 1
+          fi
+
+          echo ""
+          echo "=== 24-es PROCESSING (percenkent, amig kesz nem lesz) ==="
+          HIBAK=0
+          KESZ=0
+          for i in $(seq 1 120); do
+            sleep 60
+            KOD=$(curl -s -o valasz.txt -w "%{http_code}" -A "$UA" "${BASE}&action=processing&rand=${RANDOM}")
+            VALASZ=$(head -c 300 valasz.txt)
+            echo "[$(date +'%H:%M:%S')] #$i HTTP $KOD: $VALASZ"
+
+            if [ "$KOD" != "200" ]; then
+              HIBAK=$((HIBAK+1))
+              if [ "$HIBAK" -ge 5 ]; then
+                echo "HIBA: 5 egymas utani sikertelen valasz. Leallok."
+                exit 1
+              fi
+              continue
+            fi
+            HIBAK=0
+
+            if echo "$VALASZ" | grep -qiE "complete|not triggered"; then
+              KESZ=1
+              break
+            fi
+          done
+
+          if [ "$KESZ" = "1" ]; then
+            echo ""
+            echo "=== KESZ: a 24-es import vegigfutott ($(date +'%H:%M:%S')) ==="
+          else
+            echo ""
+            echo "FIGYELEM: 120 perc utan sem jelezte, hogy kesz. Nezd meg a 24-es History Logs-at."
+            exit 1
+          fi
