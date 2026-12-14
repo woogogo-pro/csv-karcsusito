@@ -3,15 +3,28 @@ name: 24-es ID importhoz tartozo indito cron
 on:
   schedule:
     - cron: '33 3 * * *'
+    - cron: '7 4 * * *'
+    - cron: '41 4 * * *'
   workflow_dispatch:
+    inputs:
+      kenyszeritett:
+        description: 'Akkor is fusson, ha ma mar volt sikeres futas'
+        type: boolean
+        default: false
 
 concurrency:
   group: import-24
   cancel-in-progress: false
 
+permissions:
+  actions: read
+  contents: read
+
 env:
   TZ: 'Europe/Dublin'
   SYNC_KEY: ${{ secrets.SYNC_KEY }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 
 jobs:
   import24:
@@ -21,9 +34,28 @@ jobs:
     steps:
       - name: 24-es import inditasa es vegigvitele
         run: |
+          MA=$(date -u +%Y-%m-%d)
+          echo "=== ELLENORZES: volt-e ma ($MA, UTC) mar sikeres 24-es futas? ==="
+
+          if [ "${{ inputs.kenyszeritett }}" = "true" ]; then
+            echo "Kenyszeritett kezi inditas, az ellenorzest kihagyom."
+          else
+            SIKERES=$(gh run list --workflow import24.yml --status success --limit 30 --json createdAt --jq "[.[] | select(.createdAt | startswith(\"$MA\"))] | length")
+            if [ -z "$SIKERES" ]; then
+              echo "HIBA: nem sikerult lekerdezni a korabbi futasokat. Biztonsagbol nem inditom el az importot."
+              exit 1
+            fi
+            if [ "$SIKERES" -gt 0 ]; then
+              echo "Ma mar volt sikeres 24-es futas ($SIKERES db). Kihagyom, nem terhelem a szervert."
+              exit 0
+            fi
+            echo "Ma meg nem volt sikeres futas, inditom."
+          fi
+
           UA="SexstoreSync-${SYNC_KEY}"
           BASE="https://sexstore.ie/wp-load.php?import_key=3SzT.RJZ&import_id=24"
 
+          echo ""
           echo "=== 24-es TRIGGER ($(date +'%Y-%m-%d %H:%M:%S')) ==="
           KOD=$(curl -s -o valasz.txt -w "%{http_code}" -A "$UA" "${BASE}&action=trigger&rand=${RANDOM}")
           echo "HTTP: $KOD"
