@@ -2,7 +2,7 @@ name: 24-es ID importhoz tartozo indito cron
 
 on:
   schedule:
-    - cron: '0 4 * * *'
+    - cron: '33 3 * * *'
   workflow_dispatch:
 
 concurrency:
