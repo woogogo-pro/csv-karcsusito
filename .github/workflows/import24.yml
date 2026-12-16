@@ -1,14 +1,12 @@
-name: 24-es ID importhoz tartozo indito cron
+name: 24-es ID importhoz tartozo indito
 
 on:
   schedule:
-    - cron: '33 3 * * *'
-    - cron: '7 4 * * *'
-    - cron: '41 4 * * *'
+    - cron: '17 2 * * *'
   workflow_dispatch:
     inputs:
       kenyszeritett:
-        description: 'Akkor is fusson, ha ma mar volt sikeres futas'
+        description: 'Ejszakai ablakon kivul is fusson (true/false)'
         type: boolean
         default: false
 
@@ -17,86 +15,58 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  actions: read
   contents: read
-
-env:
-  TZ: 'Europe/Dublin'
-  SYNC_KEY: ${{ secrets.SYNC_KEY }}
-  GH_TOKEN: ${{ github.token }}
-  GH_REPO: ${{ github.repository }}
 
 jobs:
   import24:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 150
+    env:
+      SYNC_KEY: ${{ secrets.SYNC_KEY }}
+      TZ: Europe/Dublin
+      KENYSZERITETT: ${{ inputs.kenyszeritett }}
 
     steps:
-      - name: 24-es import inditasa es vegigvitele
+      - name: Ejszakai ablak ellenorzese (Irlandi ido 0:00-6:00)
         run: |
-          MA=$(date -u +%Y-%m-%d)
-          echo "=== ELLENORZES: volt-e ma ($MA, UTC) mar sikeres 24-es futas? ==="
+          ORA=$(date +%H)
+          ORA=$((10#$ORA))
+          echo "Irlandi ido szerint most: ${ORA} ora"
+          if [ "$KENYSZERITETT" != "true" ] && [ "$ORA" -ge 6 ]; then
+            echo "Nappali indulas, kihagyom."
+            exit 0
+          fi
 
-          if [ "${{ inputs.kenyszeritett }}" = "true" ]; then
-            echo "Kenyszeritett kezi inditas, az ellenorzest kihagyom."
-          else
-            SIKERES=$(gh run list --workflow import24.yml --status success --limit 30 --json createdAt --jq "[.[] | select(.createdAt | startswith(\"$MA\"))] | length")
-            if [ -z "$SIKERES" ]; then
-              echo "HIBA: nem sikerult lekerdezni a korabbi futasokat. Biztonsagbol nem inditom el az importot."
-              exit 1
-            fi
-            if [ "$SIKERES" -gt 0 ]; then
-              echo "Ma mar volt sikeres 24-es futas ($SIKERES db). Kihagyom, nem terhelem a szervert."
+      - name: Import 24 inditasa (egy kiserlet)
+        run: |
+          if [ -z "$SYNC_KEY" ]; then
+            echo "HIANYZIK a SYNC_KEY secret"
+            exit 1
+          fi
+          KOD=$(curl -s -o /tmp/trigger.txt -w "%{http_code}" \
+            -A "SexstoreSync-${SYNC_KEY}" \
+            "https://sexstore.ie/wp-load.php?import_key=3SzT.RJZ&import_id=24&action=trigger&rand=$RANDOM")
+          echo "Trigger valasz (HTTP $KOD):"
+          cat /tmp/trigger.txt
+          echo
+          if [ "$KOD" != "200" ]; then
+            echo "Trigger hiba, most nem probalkozom ujra."
+            exit 1
+          fi
+
+      - name: Feldolgozas figyelese (max 2 ora)
+        run: |
+          sleep 60
+          for i in $(seq 1 120); do
+            VALASZ=$(curl -s \
+              -A "SexstoreSync-${SYNC_KEY}" \
+              "https://sexstore.ie/wp-load.php?import_key=3SzT.RJZ&import_id=24&action=processing&rand=$RANDOM")
+            echo "[$i] $VALASZ"
+            if echo "$VALASZ" | grep -qE "complete|not triggered"; then
+              echo "=== KESZ: a 24-es import lefutott ==="
               exit 0
             fi
-            echo "Ma meg nem volt sikeres futas, inditom."
-          fi
-
-          UA="SexstoreSync-${SYNC_KEY}"
-          BASE="https://sexstore.ie/wp-load.php?import_key=3SzT.RJZ&import_id=24"
-
-          echo ""
-          echo "=== 24-es TRIGGER ($(date +'%Y-%m-%d %H:%M:%S')) ==="
-          KOD=$(curl -s -o valasz.txt -w "%{http_code}" -A "$UA" "${BASE}&action=trigger&rand=${RANDOM}")
-          echo "HTTP: $KOD"
-          echo "Valasz: $(head -c 300 valasz.txt)"
-
-          if [ "$KOD" != "200" ]; then
-            echo "HIBA: a trigger nem sikerult (HTTP $KOD). Leallok."
-            exit 1
-          fi
-
-          echo ""
-          echo "=== 24-es PROCESSING (percenkent, amig kesz nem lesz) ==="
-          HIBAK=0
-          KESZ=0
-          for i in $(seq 1 120); do
             sleep 60
-            KOD=$(curl -s -o valasz.txt -w "%{http_code}" -A "$UA" "${BASE}&action=processing&rand=${RANDOM}")
-            VALASZ=$(head -c 300 valasz.txt)
-            echo "[$(date +'%H:%M:%S')] #$i HTTP $KOD: $VALASZ"
-
-            if [ "$KOD" != "200" ]; then
-              HIBAK=$((HIBAK+1))
-              if [ "$HIBAK" -ge 5 ]; then
-                echo "HIBA: 5 egymas utani sikertelen valasz. Leallok."
-                exit 1
-              fi
-              continue
-            fi
-            HIBAK=0
-
-            if echo "$VALASZ" | grep -qiE "complete|not triggered"; then
-              KESZ=1
-              break
-            fi
           done
-
-          if [ "$KESZ" = "1" ]; then
-            echo ""
-            echo "=== KESZ: a 24-es import vegigfutott ($(date +'%H:%M:%S')) ==="
-          else
-            echo ""
-            echo "FIGYELEM: 120 perc utan sem jelezte, hogy kesz. Nezd meg a 24-es History Logs-at."
-            exit 1
-          fi
+          echo "Idotullepes: nem jott vissza a befejezes"
+          exit 1
